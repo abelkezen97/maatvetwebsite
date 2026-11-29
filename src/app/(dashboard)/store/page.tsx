@@ -77,7 +77,7 @@ export default function StoreOverviewPage() {
       <StoreTabs />
 
       {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-700">{error}</div>}
-      {!data && !error && <LoadingSkeleton />}
+      {!data && !error && <LoadingSkeleton type="dashboard" />}
 
       {data && (
         <>
