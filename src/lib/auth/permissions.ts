@@ -21,6 +21,9 @@ export function isCountryAdmin(p: Pick<ProfileContext, "role">): boolean {
   return p.role === "super_admin";
 }
 
+/** Everything except the inventory-only store admin. */
+const act = (p: Pick<ProfileContext, "is_active" | "role">): boolean => p.is_active && p.role !== "store_admin";
+
 export const ALL_COUNTRIES: UserCountry[] = ["UAE", "Oman"];
 
 /**
@@ -55,6 +58,7 @@ export function normalizeCountries(role: string, home: UserCountry, requested: u
 export function roleLabel(role: string, country?: string | null): string {
   if (role === "super_admin") return country ? `Admin (${country})` : "Admin";
   if (role === "accountant") return "Accountant";
+  if (role === "store_admin") return country ? `Store admin (${country})` : "Store admin";
   return "Salesperson";
 }
 
@@ -68,54 +72,57 @@ export function roleLabel(role: string, country?: string | null): string {
 export const Permissions = {
   // Navigation & Dashboard
   canViewDashboard: (p: ProfileContext): boolean => p.is_active,
-  canManageUsers: (p: ProfileContext): boolean => p.is_active && p.role === "super_admin",
+  canManageUsers: (p: ProfileContext): boolean => act(p) && p.role === "super_admin",
 
   // Customers
-  canViewCustomers: (p: ProfileContext): boolean => p.is_active,
-  canCreateCustomer: (p: ProfileContext): boolean => p.is_active,
-  canEditCustomer: (p: ProfileContext): boolean => p.is_active,
-  canSoftDeleteCustomer: (p: ProfileContext): boolean => p.is_active && isCountryStaff(p),
+  canViewCustomers: (p: ProfileContext): boolean => act(p),
+  canCreateCustomer: (p: ProfileContext): boolean => act(p),
+  canEditCustomer: (p: ProfileContext): boolean => act(p),
+  canSoftDeleteCustomer: (p: ProfileContext): boolean => act(p) && isCountryStaff(p),
 
   // Quotations
-  canViewQuotations: (p: ProfileContext): boolean => p.is_active,
-  canCreateQuotation: (p: ProfileContext): boolean => p.is_active,
-  canEditQuotation: (p: ProfileContext): boolean => p.is_active,
-  canSoftDeleteQuotation: (p: ProfileContext): boolean => p.is_active && isCountryStaff(p),
+  canViewQuotations: (p: ProfileContext): boolean => act(p),
+  canCreateQuotation: (p: ProfileContext): boolean => act(p),
+  canEditQuotation: (p: ProfileContext): boolean => act(p),
+  canSoftDeleteQuotation: (p: ProfileContext): boolean => act(p) && isCountryStaff(p),
 
   // Invoices
-  canViewInvoices: (p: ProfileContext): boolean => p.is_active,
-  canCreateInvoice: (p: ProfileContext): boolean => p.is_active,
-  canEditInvoice: (p: ProfileContext): boolean => p.is_active && isCountryStaff(p),
-  canSoftDeleteInvoice: (p: ProfileContext): boolean => p.is_active && isCountryStaff(p),
+  canViewInvoices: (p: ProfileContext): boolean => act(p),
+  canCreateInvoice: (p: ProfileContext): boolean => act(p),
+  canEditInvoice: (p: ProfileContext): boolean => act(p) && isCountryStaff(p),
+  canSoftDeleteInvoice: (p: ProfileContext): boolean => act(p) && isCountryStaff(p),
 
   // Receipts
-  canViewReceipts: (p: ProfileContext): boolean => p.is_active,
-  canCreateReceipt: (p: ProfileContext): boolean => p.is_active,
-  canEditReceipt: (p: ProfileContext): boolean => p.is_active,
-  canSoftDeleteReceipt: (p: ProfileContext): boolean => p.is_active && isCountryStaff(p),
+  canViewReceipts: (p: ProfileContext): boolean => act(p),
+  canCreateReceipt: (p: ProfileContext): boolean => act(p),
+  canEditReceipt: (p: ProfileContext): boolean => act(p),
+  canSoftDeleteReceipt: (p: ProfileContext): boolean => act(p) && isCountryStaff(p),
 
   // Products (Company Master Data)
   canViewProducts: (p: ProfileContext): boolean => p.is_active,
-  canManageProducts: (p: ProfileContext): boolean => p.is_active && isCountryStaff(p),
+  canManageProducts: (p: ProfileContext): boolean => act(p) && isCountryStaff(p),
 
   // Settings
-  canViewSettings: (p: ProfileContext): boolean => p.is_active && isCountryStaff(p),
-  canManageSettings: (p: ProfileContext): boolean => p.is_active && isCountryStaff(p),
+  canViewSettings: (p: ProfileContext): boolean => act(p) && isCountryStaff(p),
+  canManageSettings: (p: ProfileContext): boolean => act(p) && isCountryStaff(p),
 
   // Collection Ledger & Expenses
-  canViewCollectionLedger: (p: ProfileContext): boolean => p.is_active,
-  canViewAllLedgers: (p: ProfileContext): boolean => p.is_active && isCountryStaff(p),
-  canViewExpenses: (p: ProfileContext): boolean => p.is_active,
-  canCreateExpense: (p: ProfileContext): boolean => p.is_active,
-  canApproveExpense: (p: ProfileContext): boolean => p.is_active && isCountryStaff(p),
-  canSoftDeleteExpense: (p: ProfileContext): boolean => p.is_active && isCountryStaff(p),
-  canViewHandovers: (p: ProfileContext): boolean => p.is_active,
-  canCreateHandover: (p: ProfileContext): boolean => p.is_active,
-  canApproveHandover: (p: ProfileContext): boolean => p.is_active && isCountryStaff(p),
-  canSetOpeningBalance: (p: ProfileContext): boolean => p.is_active && isCountryStaff(p),
+  canViewCollectionLedger: (p: ProfileContext): boolean => act(p),
+  canViewAllLedgers: (p: ProfileContext): boolean => act(p) && isCountryStaff(p),
+  canViewExpenses: (p: ProfileContext): boolean => act(p),
+  canCreateExpense: (p: ProfileContext): boolean => act(p),
+  canApproveExpense: (p: ProfileContext): boolean => act(p) && isCountryStaff(p),
+  canSoftDeleteExpense: (p: ProfileContext): boolean => act(p) && isCountryStaff(p),
+  canViewHandovers: (p: ProfileContext): boolean => act(p),
+  canCreateHandover: (p: ProfileContext): boolean => act(p),
+  canApproveHandover: (p: ProfileContext): boolean => act(p) && isCountryStaff(p),
+  canSetOpeningBalance: (p: ProfileContext): boolean => act(p) && isCountryStaff(p),
 
   // Inventory & Stock Management
   canViewInventory: (p: ProfileContext): boolean => p.is_active,
   canManageInventory: (p: ProfileContext): boolean => p.is_active && isCountryStaff(p),
+  /** Receive, issue and confirm returns: the store admin, plus the country admin/accountant. */
+  canManageStore: (p: ProfileContext): boolean => p.is_active && (p.role === "store_admin" || isCountryStaff(p)),
+  canViewStoreDashboard: (p: ProfileContext): boolean => p.is_active && (p.role === "store_admin" || isCountryStaff(p)),
   canViewInventoryMovements: (p: ProfileContext): boolean => p.is_active,
 };

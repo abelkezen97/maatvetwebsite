@@ -10,7 +10,7 @@ import { creditBlockFor } from "@/lib/db/creditControl";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { checkExpiryRules } from "@/lib/db/expiry";
 import { todayInDubai } from "@/lib/db/commission";
-import { getProductStock, validateAndProcessInvoiceInventory, reconcileInvoiceInventoryOnEdit } from "@/lib/db/inventory";
+import { getProductStock, resolveStockHolder, validateAndProcessInvoiceInventory, reconcileInvoiceInventoryOnEdit } from "@/lib/db/inventory";
 
 export const dynamic = "force-dynamic";
 
@@ -474,8 +474,10 @@ export async function POST(request: Request) {
         cur.qty += Number(it.quantity);
         needed.set(it.productId, cur);
       });
+      // A salesman who holds personal stock sells from his own custody; others from the warehouse.
+      const stockHolder = await resolveStockHolder(admin, finalSalesmanId);
       for (const [pid, need] of needed) {
-        const available = await getProductStock(admin, pid, targetCountry);
+        const available = await getProductStock(admin, pid, targetCountry, stockHolder);
         if (available < need.qty) {
           return NextResponse.json({ error: `Insufficient stock for ${need.name}. Available quantity: ${available}.` }, { status: 400 });
         }

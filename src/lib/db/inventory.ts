@@ -10,14 +10,19 @@ import { createAdminClient } from "@/utils/supabase/admin";
 export async function getProductStock(
   supabase: SupabaseClient,
   productId: string,
-  country: UserCountry
+  country: UserCountry,
+  /** undefined: everything (company stock). null: the warehouse. uuid: that salesman's custody. */
+  holderId?: string | null
 ): Promise<number> {
   const client = createAdminClient() || supabase;
-  const { data, error } = await client
+  let query = client
     .from("inventory_transactions")
     .select("quantity")
     .eq("product_id", productId)
     .eq("country", country);
+  if (holderId === null) query = query.is("holder_id", null);
+  else if (typeof holderId === "string") query = query.eq("holder_id", holderId);
+  const { data, error } = await query;
 
   if (error) {
     console.error(`Error calculating stock for product ${productId} (${country}):`, error);
@@ -26,6 +31,71 @@ export async function getProductStock(
 
   const total = (data || []).reduce((sum, row) => sum + (Number(row.quantity) || 0), 0);
   return total;
+}
+
+/**
+ * The stock location an invoice of this salesman draws from: his own custody
+ * when he holds personal stock, otherwise the warehouse (null).
+ */
+export async function resolveStockHolder(
+  supabase: SupabaseClient,
+  salesmanId: string | null | undefined
+): Promise<string | null> {
+  if (!salesmanId) return null;
+  const client = createAdminClient() || supabase;
+  const { data } = await client
+    .from("profiles")
+    .select("role, stock_mode")
+    .eq("id", salesmanId)
+    .maybeSingle();
+  return data && data.role === "salesperson" && data.stock_mode === "custody" ? salesmanId : null;
+}
+
+/** Holder of an existing invoice (by its salesman). */
+async function holderOfInvoice(client: SupabaseClient, invoiceId: string): Promise<string | null> {
+  const { data } = await client.from("invoices").select("salesman_id").eq("id", invoiceId).maybeSingle();
+  return resolveStockHolder(client, data?.salesman_id);
+}
+
+type SaleRow = { product_id: string; quantity: number; batch_id?: string | null; holder_id?: string | null };
+
+/**
+ * Pick what an invoice sells out of a salesman's custody, earliest expiry first,
+ * never from an expired batch. Returns one ledger row per batch used.
+ */
+async function allocateFromCustody(
+  client: SupabaseClient,
+  holderId: string,
+  country: UserCountry,
+  items: Array<{ productId: string; quantity: number; productName?: string }>
+): Promise<SaleRow[]> {
+  const today = new Date().toISOString().slice(0, 10);
+  const rows: SaleRow[] = [];
+  for (const item of items) {
+    const { data, error } = await client
+      .from("store_batch_stock")
+      .select("batch_id, qty, expiry_date")
+      .eq("holder_id", holderId)
+      .eq("product_id", item.productId)
+      .eq("country", country)
+      .gt("qty", 0)
+      .order("expiry_date", { ascending: true, nullsFirst: false });
+    if (error) throw new Error(`Could not read the salesman's stock: ${error.message}`);
+    let left = Number(item.quantity);
+    for (const b of data || []) {
+      if (left <= 0) break;
+      if (b.expiry_date && String(b.expiry_date) < today) continue; // expired lots are never sold
+      const take = Math.min(left, Number(b.qty));
+      rows.push({ product_id: item.productId, quantity: take, batch_id: b.batch_id, holder_id: holderId });
+      left -= take;
+    }
+    if (left > 0) {
+      const prodName = item.productName || "Selected product";
+      const have = Number(item.quantity) - left;
+      throw new Error(`Insufficient stock in your custody for ${prodName}. Available (not expired): ${have}.`);
+    }
+  }
+  return rows;
 }
 
 /**
@@ -190,27 +260,38 @@ export async function validateAndProcessInvoiceInventory(
   const validItems = items.filter((item) => item.productId && Number(item.quantity) > 0);
   if (validItems.length === 0) return;
 
-  // 1. Atomic Stock Validation (Server is source of truth)
-  for (const item of validItems) {
-    const currentStock = await getProductStock(client, item.productId, country);
-    const requestedQty = Number(item.quantity);
+  const holderId = await holderOfInvoice(client, invoiceId);
 
-    if (currentStock < requestedQty) {
-      const prodName = item.productName || "Selected product";
-      throw new Error(`Insufficient stock for ${prodName}. Available quantity: ${currentStock}.`);
+  let saleRows: SaleRow[];
+  if (holderId) {
+    // Salesman holding personal stock: sell from his own batches, earliest expiry first.
+    saleRows = await allocateFromCustody(client, holderId, country, validItems);
+  } else {
+    // 1. Atomic Stock Validation against the warehouse (server is source of truth)
+    for (const item of validItems) {
+      const currentStock = await getProductStock(client, item.productId, country, null);
+      const requestedQty = Number(item.quantity);
+
+      if (currentStock < requestedQty) {
+        const prodName = item.productName || "Selected product";
+        throw new Error(`Insufficient stock for ${prodName}. Available quantity: ${currentStock}.`);
+      }
     }
+    saleRows = validItems.map((item) => ({ product_id: item.productId, quantity: Number(item.quantity) }));
   }
 
   // 2. Process Sale transactions using live DB CHECK constraint value: 'Sale'
-  const transactions = validItems.map((item) => ({
-    product_id: item.productId,
+  const transactions = saleRows.map((row) => ({
+    product_id: row.product_id,
     country,
     transaction_type: "Sale",
-    quantity: -Math.abs(Number(item.quantity)), // Sale is deduction (-qty)
+    quantity: -Math.abs(Number(row.quantity)), // Sale is deduction (-qty)
     reference_type: "INVOICE",
     reference_id: invoiceId,
     remarks: `Confirmed Invoice ${invoiceNumber}`,
     created_by: userId || null,
+    holder_id: row.holder_id ?? null,
+    batch_id: row.batch_id ?? null,
   }));
 
   const { error: insErr } = await client.from("inventory_transactions").insert(transactions);
@@ -237,35 +318,37 @@ export async function reconcileInvoiceInventoryOnEdit(
   // 1. Fetch previous inventory transactions for this invoice
   const { data: prevTransactions, error: prevErr } = await client
     .from("inventory_transactions")
-    .select("product_id, quantity")
+    .select("product_id, quantity, batch_id, holder_id")
     .eq("reference_id", invoiceId);
 
   if (prevErr) {
     console.error("Error fetching existing invoice transactions for edit reconciliation:", prevErr);
   }
 
-  // Calculate net deducted quantity per product for this invoice
-  const previousNetMap = new Map<string, number>();
+  // Net deducted quantity per product, batch and stock holder for this invoice
+  const previousNetMap = new Map<string, { product_id: string; batch_id: string | null; holder_id: string | null; net: number }>();
   (prevTransactions || []).forEach((m: any) => {
-    const pid = String(m.product_id);
-    const current = previousNetMap.get(pid) || 0;
-    previousNetMap.set(pid, current + (Number(m.quantity) || 0));
+    const key = `${m.product_id}|${m.batch_id || ""}|${m.holder_id || ""}`;
+    const cur = previousNetMap.get(key) || { product_id: String(m.product_id), batch_id: m.batch_id || null, holder_id: m.holder_id || null, net: 0 };
+    cur.net += Number(m.quantity) || 0;
+    previousNetMap.set(key, cur);
   });
 
   // Step A: Restore original stock consumed by this invoice (Return transactions)
   const returnTransactions: any[] = [];
-  previousNetMap.forEach((netQty, pid) => {
-    if (netQty < 0) { // netQty is negative for Sale (-qty)
-      const returnQty = Math.abs(netQty);
+  previousNetMap.forEach((e) => {
+    if (e.net < 0) { // net is negative for Sale (-qty)
       returnTransactions.push({
-        product_id: pid,
+        product_id: e.product_id,
         country,
         transaction_type: "Return",
-        quantity: returnQty,
+        quantity: Math.abs(e.net),
         reference_type: "INVOICE",
         reference_id: invoiceId,
         remarks: `Reversal for edit of Invoice ${invoiceNumber}`,
         created_by: userId || null,
+        batch_id: e.batch_id,
+        holder_id: e.holder_id,
       });
     }
   });
@@ -288,27 +371,36 @@ export async function reconcileInvoiceInventoryOnEdit(
   try {
     const validItems = newItems.filter((item) => item.productId && Number(item.quantity) > 0);
     if (validItems.length > 0) {
-      // Validate stock availability for each new line item
-      for (const item of validItems) {
-        const currentStock = await getProductStock(client, item.productId, country);
-        const requestedQty = Number(item.quantity);
+      const holderId = await holderOfInvoice(client, invoiceId);
+      let saleRows: SaleRow[];
+      if (holderId) {
+        saleRows = await allocateFromCustody(client, holderId, country, validItems);
+      } else {
+        // Validate stock availability in the warehouse for each new line item
+        for (const item of validItems) {
+          const currentStock = await getProductStock(client, item.productId, country, null);
+          const requestedQty = Number(item.quantity);
 
-        if (currentStock < requestedQty) {
-          const prodName = item.productName || "Selected product";
-          throw new Error(`Insufficient stock for ${prodName}. Available quantity: ${currentStock}.`);
+          if (currentStock < requestedQty) {
+            const prodName = item.productName || "Selected product";
+            throw new Error(`Insufficient stock for ${prodName}. Available quantity: ${currentStock}.`);
+          }
         }
+        saleRows = validItems.map((item) => ({ product_id: item.productId, quantity: Number(item.quantity) }));
       }
 
       // Deduct new inventory quantities
-      const saleTransactions = validItems.map((item) => ({
-        product_id: item.productId,
+      const saleTransactions = saleRows.map((row) => ({
+        product_id: row.product_id,
         country,
         transaction_type: "Sale",
-        quantity: -Math.abs(Number(item.quantity)),
+        quantity: -Math.abs(Number(row.quantity)),
         reference_type: "INVOICE",
         reference_id: invoiceId,
         remarks: `Updated Invoice ${invoiceNumber}`,
         created_by: userId || null,
+        holder_id: row.holder_id ?? null,
+        batch_id: row.batch_id ?? null,
       }));
 
       const { error: saleErr } = await client.from("inventory_transactions").insert(saleTransactions);
@@ -341,35 +433,37 @@ export async function reverseInvoiceInventoryOnCancel(
   // Fetch all existing transactions for this invoice
   const { data: existingTransactions, error: fetchErr } = await client
     .from("inventory_transactions")
-    .select("product_id, quantity")
+    .select("product_id, quantity, batch_id, holder_id")
     .eq("reference_id", invoiceId);
 
   if (fetchErr || !existingTransactions || existingTransactions.length === 0) {
     return;
   }
 
-  // Calculate net remaining balance per product for this invoice
-  const netMap = new Map<string, number>();
+  // Net remaining balance per product, batch and holder for this invoice
+  const netMap = new Map<string, { product_id: string; batch_id: string | null; holder_id: string | null; net: number }>();
   existingTransactions.forEach((m: any) => {
-    const pid = String(m.product_id);
-    const current = netMap.get(pid) || 0;
-    netMap.set(pid, current + (Number(m.quantity) || 0));
+    const key = `${m.product_id}|${m.batch_id || ""}|${m.holder_id || ""}`;
+    const cur = netMap.get(key) || { product_id: String(m.product_id), batch_id: m.batch_id || null, holder_id: m.holder_id || null, net: 0 };
+    cur.net += Number(m.quantity) || 0;
+    netMap.set(key, cur);
   });
 
   const reversalTransactions: any[] = [];
-  netMap.forEach((netQuantity, pid) => {
-    // If netQuantity is negative (e.g. -5), we reverse with +5
-    if (netQuantity < 0) {
-      const returnQty = Math.abs(netQuantity);
+  netMap.forEach((e) => {
+    // If net is negative (e.g. -5), we reverse with +5, back to the same batch and holder
+    if (e.net < 0) {
       reversalTransactions.push({
-        product_id: pid,
+        product_id: e.product_id,
         country,
         transaction_type: "Return",
-        quantity: returnQty,
+        quantity: Math.abs(e.net),
         reference_type: "INVOICE",
         reference_id: invoiceId,
         remarks: `Cancelled Invoice ${invoiceNumber}`,
         created_by: userId || null,
+        batch_id: e.batch_id,
+        holder_id: e.holder_id,
       });
     }
   });

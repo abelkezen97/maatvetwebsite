@@ -48,6 +48,11 @@ export async function requireAuth(allowedRoles?: UserRole[]): Promise<AuthContex
     throw new AuthError("Forbidden: User account is inactive", 403);
   }
 
+  // The inventory-only store admin may only use routes that name the role explicitly.
+  if (profile.role === "store_admin" && !(allowedRoles && allowedRoles.includes("store_admin"))) {
+    throw new AuthError("Forbidden: Insufficient role permissions", 403);
+  }
+
   // 3. Role Validation
   if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(profile.role as UserRole)) {
     throw new AuthError("Forbidden: Insufficient role permissions", 403);

@@ -174,6 +174,9 @@ export function useAuth() {
     isAccountant: profile?.role === "accountant",
     isSalesperson: profile?.role === "salesperson",
     isSalesman: profile?.role === "salesperson",
+    isStoreAdmin: profile?.role === "store_admin",
+    /** A salesman who holds personal stock issued by the store. */
+    holdsStock: profile?.role === "salesperson" && profile?.stock_mode === "custody",
     /** Admin or accountant: full access to the active country's data. */
     isStaff: profile ? isCountryStaff(profile) : false,
     /** Countries this user can work in; more than one shows a country switcher. */
@@ -214,6 +217,8 @@ export function useAuth() {
       canViewInventory: Permissions.canViewInventory(profileCtx),
       canManageInventory: Permissions.canManageInventory(profileCtx),
       canViewInventoryMovements: Permissions.canViewInventoryMovements(profileCtx),
+      canManageStore: Permissions.canManageStore(profileCtx),
+      canViewStoreDashboard: Permissions.canViewStoreDashboard(profileCtx),
     } : null,
     loading,
     loginWithPassword,

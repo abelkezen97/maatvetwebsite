@@ -18,7 +18,7 @@ export async function PATCH(
     }
 
     const body = await request.json();
-    const { full_name, phone, role, country, countries, is_active, password } = body;
+    const { full_name, phone, role, country, countries, is_active, password, stock_mode } = body;
 
     // Admins manage users who work in their country (a shared accountant counts
     // for both), and cannot move anyone to another country.
@@ -90,11 +90,14 @@ export async function PATCH(
 
     if (full_name !== undefined) updatePayload.full_name = String(full_name).trim();
     if (phone !== undefined) updatePayload.phone = String(phone).trim();
-    if (role !== undefined && ["super_admin", "accountant", "salesperson"].includes(role)) {
+    if (role !== undefined && ["super_admin", "accountant", "salesperson", "store_admin"].includes(role)) {
       updatePayload.role = role as UserRole;
     }
     if (is_active !== undefined) {
       updatePayload.is_active = Boolean(is_active);
+    }
+    if (stock_mode !== undefined && ["central", "custody"].includes(stock_mode)) {
+      updatePayload.stock_mode = stock_mode;
     }
 
     // Countries an accountant covers (ticked on the Users page). Always keeps
