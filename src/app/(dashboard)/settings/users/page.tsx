@@ -556,7 +556,7 @@ export default function UserManagementPage() {
                   <span className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                     Works in *
                   </span>
-                  {formData.role === "accountant" ? (
+                  {formData.role === "accountant" || formData.role === "store_admin" ? (
                     <div className="flex flex-wrap gap-2" role="group" aria-label="Countries">
                       {ALL_COUNTRIES.map((c) => {
                         const checked = c === ownCountry || formData.countries.includes(c);

@@ -45,11 +45,11 @@ export function managesUser(
 }
 
 /**
- * The countries list to store for a user: only accountants may cover several
+ * The countries list to store for a user: only accountants and store admins may cover several
  * countries, and the list always includes `home`. Returns [] for a single country.
  */
 export function normalizeCountries(role: string, home: UserCountry, requested: unknown): UserCountry[] {
-  if (role !== "accountant" || !Array.isArray(requested)) return [];
+  if ((role !== "accountant" && role !== "store_admin") || !Array.isArray(requested)) return [];
   const list = ALL_COUNTRIES.filter((c) => c === home || requested.includes(c));
   return list.length > 1 ? list : [];
 }

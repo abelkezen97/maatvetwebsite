@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: NextRequest) {
   try {
-    const { profile } = await requireAuth();
+    const { profile } = await requireAuth(["super_admin", "accountant", "salesperson", "store_admin"]);
     const body = await req.json().catch(() => ({}));
     const country = String(body?.country || "") as UserCountry;
 
