@@ -62,6 +62,7 @@ export default function UserManagementPage() {
     full_name: "",
     phone: "",
     role: "salesperson" as UserRole,
+    stock_mode: "central" as "central" | "custody",
     country: "UAE" as UserCountry,
     // Extra country an accountant covers (both ticked = works in UAE and Oman).
     countries: [] as UserCountry[],
@@ -134,6 +135,7 @@ export default function UserManagementPage() {
           full_name: formData.full_name,
           phone: formData.phone,
           role: formData.role,
+          stock_mode: formData.role === "salesperson" ? formData.stock_mode : "central",
           country: formData.country,
           countries: formData.countries,
           is_active: formData.is_active,
@@ -242,6 +244,7 @@ export default function UserManagementPage() {
       full_name: p.full_name,
       phone: p.phone || "",
       role: p.role,
+      stock_mode: (p.stock_mode as "central" | "custody") || "central",
       country: p.country,
       countries: workCountries(p),
       is_active: p.is_active,
@@ -255,6 +258,7 @@ export default function UserManagementPage() {
       full_name: "",
       phone: "",
       role: "salesperson",
+      stock_mode: "central",
       country: ownCountry,
       countries: [],
       is_active: true,
@@ -382,6 +386,8 @@ export default function UserManagementPage() {
                           ? "bg-purple-50 text-purple-700 border border-purple-200"
                           : p.role === "accountant"
                           ? "bg-blue-50 text-blue-700 border border-blue-200"
+                          : p.role === "store_admin"
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                           : "bg-slate-100 text-slate-700 border border-slate-200"
                       }`}>
                         <ShieldCheck className="w-3.5 h-3.5" />
@@ -530,8 +536,20 @@ export default function UserManagementPage() {
                   >
                     <option value="salesperson">Salesperson</option>
                     <option value="accountant">Accountant</option>
+                    <option value="store_admin">Store admin (inventory only)</option>
                     <option value="super_admin">Admin ({ownCountry})</option>
                   </select>
+                  {formData.role === "salesperson" && (
+                    <label className="mt-2 flex items-start gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        checked={formData.stock_mode === "custody"}
+                        onChange={(e) => setFormData({ ...formData, stock_mode: e.target.checked ? "custody" : "central" })}
+                      />
+                      <span>Holds personal stock: the store admin issues stock to him and his invoices deduct from it.</span>
+                    </label>
+                  )}
                 </div>
 
                 <div>

@@ -38,6 +38,10 @@ export default function DashboardPage() {
   const { user, profile } = useAuth();
   const router = useRouter();
 
+  useEffect(() => {
+    if (profile?.role === "store_admin") router.replace("/store");
+  }, [profile?.role, router]);
+
   const isAdminOrAccountant = profile?.role === "super_admin" || profile?.role === "accountant";
   // The accountant gets the accounts dashboard (tabs) instead of the sales overview.
   const isAccountantView = profile?.role === "accountant";
@@ -55,7 +59,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     // Wait for the profile; the accountant's dashboard loads its own data.
-    if (!profile || isAccountantView) return;
+    if (!profile || isAccountantView || profile.role === "store_admin") return;
     async function loadDashboardData() {
       try {
         setLoading(true);

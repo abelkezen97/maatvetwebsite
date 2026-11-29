@@ -21,7 +21,8 @@ import {
   Globe2,
   BarChart3,
   TrendingUp,
-  ShieldAlert
+  ShieldAlert,
+  Boxes
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useLanguage } from "@/context/LanguageContext";
@@ -42,14 +43,23 @@ export function Sidebar({ isOpen, isCollapsed, onClose, onCollapseToggle }: Side
   const isSalesperson = profile?.role === "salesperson";
   const isSuperAdmin = profile?.role === "super_admin";
   const isAccountant = profile?.role === "accountant";
+  const isStoreAdmin = profile?.role === "store_admin";
+  const holdsStock = isSalesperson && profile?.stock_mode === "custody";
 
   const navigationSections = [
     {
       title: t("navMain"),
       items: [
-        { name: t("dashboard"), href: "/dashboard", icon: LayoutDashboard, visible: permissions ? permissions.canViewDashboard : true },
-        { name: "Reports", href: "/reports", icon: BarChart3, visible: !!profile },
+        { name: t("dashboard"), href: "/dashboard", icon: LayoutDashboard, visible: !isStoreAdmin && (permissions ? permissions.canViewDashboard : true) },
+        { name: "Reports", href: "/reports", icon: BarChart3, visible: !!profile && !isStoreAdmin },
         { name: "Performance", href: "/performance", icon: TrendingUp, visible: isSuperAdmin },
+      ]
+    },
+    {
+      title: "Store",
+      items: [
+        { name: "Store", href: "/store", icon: Boxes, visible: isStoreAdmin || isSuperAdmin || isAccountant },
+        { name: "My stock", href: "/my-stock", icon: Boxes, visible: holdsStock },
       ]
     },
     {
@@ -74,15 +84,15 @@ export function Sidebar({ isOpen, isCollapsed, onClose, onCollapseToggle }: Side
       items: [
         { name: t("collectionLedger"), href: "/collection-ledger", icon: Wallet, visible: permissions ? permissions.canViewCollectionLedger : true },
         { name: "Credit Notes", href: "/credit-notes", icon: CreditCard, visible: permissions ? permissions.canViewInvoices : true },
-        { name: "Commission", href: "/commission", icon: Percent, visible: profile?.country === "UAE" },
+        { name: "Commission", href: "/commission", icon: Percent, visible: profile?.country === "UAE" && !isStoreAdmin },
         { name: t("expenses"), href: "/expenses", icon: CreditCard, visible: permissions ? permissions.canViewExpenses : true },
       ]
     },
     {
       title: t("navCatalogOperations"),
       items: [
-        { name: t("products"), href: "/products", icon: Package, visible: permissions ? permissions.canViewProducts : true },
-        { name: t("inventory"), href: "/inventory", icon: Package, visible: permissions ? permissions.canViewInventory : true },
+        { name: t("products"), href: "/products", icon: Package, visible: !isStoreAdmin && (permissions ? permissions.canViewProducts : true) },
+        { name: t("inventory"), href: "/inventory", icon: Package, visible: !isStoreAdmin && (permissions ? permissions.canViewInventory : true) },
         { name: "Stock & prices", href: "/stock-prices", icon: Package, visible: isSuperAdmin || isAccountant },
       ]
     },

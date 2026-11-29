@@ -1,4 +1,4 @@
-export type UserRole = "super_admin" | "accountant" | "salesperson";
+export type UserRole = "super_admin" | "accountant" | "salesperson" | "store_admin";
 export type UserCountry = "UAE" | "Oman";
 
 /**
@@ -29,6 +29,8 @@ export interface Profile {
   /** Countries the user may switch between (accountants can cover several). Empty = only `country`. */
   countries?: UserCountry[];
   is_active: boolean;
+  /** "custody": the salesman holds personal stock issued by the store admin. */
+  stock_mode?: "central" | "custody";
   created_at?: string;
   updated_at?: string;
 }

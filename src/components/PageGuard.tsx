@@ -1,7 +1,7 @@
 "use client";
 
-import React from "react";
-import { usePathname } from "next/navigation";
+import React, { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { ShieldAlert, ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -12,9 +12,16 @@ interface PageGuardProps {
 
 export function PageGuard({ children }: PageGuardProps) {
   const pathname = usePathname();
-  const { permissions, loading, user } = useAuth();
+  const { permissions, loading, user, profile } = useAuth();
+  const router = useRouter();
 
-  if (loading) return null;
+  // The store admin works only in the store area.
+  const storeOnly = profile?.role === "store_admin" && !pathname.startsWith("/store");
+  useEffect(() => {
+    if (storeOnly) router.replace("/store");
+  }, [storeOnly, router]);
+
+  if (loading || storeOnly) return null;
 
   // Evaluate permission requirements based on pathname
   let isAllowed = true;
@@ -34,6 +41,8 @@ export function PageGuard({ children }: PageGuardProps) {
       isAllowed = permissions.canViewReceipts;
     } else if (pathname.startsWith("/customers")) {
       isAllowed = permissions.canViewCustomers;
+    } else if (pathname.startsWith("/store")) {
+      isAllowed = permissions.canViewStoreDashboard;
     }
   }
 

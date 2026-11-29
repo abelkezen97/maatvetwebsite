@@ -60,7 +60,7 @@ export async function POST(request: Request) {
     const { profile: adminProfile, supabase } = await requireAuth(["super_admin"]);
 
     const body = await request.json();
-    const { email, password, full_name, phone, role, country, countries } = body;
+    const { email, password, full_name, phone, role, country, countries, stock_mode } = body;
 
     if (!email || !full_name) {
       return NextResponse.json({ error: "Email and full name are required" }, { status: 400 });
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const validRole: UserRole = ["super_admin", "accountant", "salesperson"].includes(role) ? role : "salesperson";
+    const validRole: UserRole = ["super_admin", "accountant", "salesperson", "store_admin"].includes(role) ? role : "salesperson";
     // New users always belong to the admin's own country.
     if (country && country !== adminProfile.country) {
       return NextResponse.json({ error: `You can only create users in ${adminProfile.country}.` }, { status: 403 });
@@ -146,6 +146,7 @@ export async function POST(request: Request) {
       role: validRole,
       country: validCountry,
       countries: validCountries,
+      stock_mode: validRole === "salesperson" && stock_mode === "custody" ? "custody" : "central",
       is_active: true,
       updated_at: new Date().toISOString(),
     };
